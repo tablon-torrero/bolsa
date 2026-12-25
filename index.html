@@ -631,6 +631,7 @@
     const todasPos = () => st.pos.Yo.map(p => ({ ...p, de: 'Yo' }));
     const mias = () => todasPos();
     // En la gráfica y en los totales, solo lo que ya tiene algo invertido y datos de mercado
+    // Una posición en otra moneda no cuenta hasta tener su cambio: si no, el total saldría mal
     const conDatos = s => !!(D && D.s[s] && (!fxInfo(s) || fxDe(s)));
     const misPos = () => mias().filter(p => p.imp > 0 && conDatos(p.s));
     // Alternativas: las del catálogo; si no está, en un fondo los ETF amplios y en una acción el ETF de su sector y sus mayores empresas
