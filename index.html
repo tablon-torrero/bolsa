@@ -385,6 +385,13 @@
   #pBolsa .pant { max-width: 640px; margin: 0 auto; }
   #pBolsa .hoja { --acc: var(--acento); }
   #pBolsa .top-d .hora { max-width: 150px; text-align: right; }
+  /* Aportación real: plegada bajo la cifra grande */
+  #pBolsa .hero .num { margin-bottom: 0; }
+  #pBolsa .hero .aport { display: flex; align-items: center; gap: 5px; width: fit-content; padding: 9px 12px 11px 0; border: 0; background: none; font: inherit; font-size: 12.5px; line-height: 17px; font-weight: 500; color: rgba(255,255,255,.66); cursor: pointer; }
+  #pBolsa .hero .aport b { display: none; font-weight: 600; color: rgba(255,255,255,.94); }
+  #pBolsa .hero .aport[aria-expanded="true"] b { display: inline; }
+  #pBolsa .cart .hero .aport .chev { position: static; width: 14px; height: 14px; color: inherit; transform: none; }
+  #pBolsa .cart .hero .aport[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
 </style>
 </head>
@@ -490,7 +497,7 @@
     const pct = x => (x >= .005 ? '+' : x <= -.005 ? '−' : '') + nf.format(Math.abs(x)) + ' %';
     const pctA = x => nf.format(Math.abs(x)) + ' %';
     const cls = x => x >= .005 ? 'sube' : x <= -.005 ? 'baja' : 'plano';
-    const eur = x => nfE.format(Math.round(x)) + ' €';
+    const eur = x => (Math.abs(x) < 100 ? nf.format(x) : nfE.format(Math.round(x))) + ' €';
     const frase = p => p >= .005 ? `sube un ${pctA(p)}` : p <= -.005 ? `baja un ${pctA(p)}` : 'se queda igual';
     const may = s => s.charAt(0).toUpperCase() + s.slice(1);
     const hm = m => new Date(m * 60000).toLocaleTimeString('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit' });
@@ -644,7 +651,11 @@
       const etf = SECTOR_ETF[p.sector], sec = etf && K.sectores.find(x => x[0] === etf);
       return etf ? [etf, ...(sec ? sec[2] : []).filter(a => a !== p.s).slice(0, 4)] : [];
     }
-    const valor = p => p.imp > 0 ? p.imp / p.pm * precioEur(p.s) : 0;
+    const IMPUESTO = .19;                  // el mismo que en apiWidget
+    const bruto = p => p.imp > 0 ? p.imp / p.pm * precioEur(p.s) : 0;
+    const netos = v => { const g = misPos().map(p => v(p) - p.imp), suben = g.reduce((a, x) => a + Math.max(0, x), 0), k = suben > 0 ? IMPUESTO * Math.max(0, g.reduce((a, x) => a + x, 0)) / suben : 0; return p => v(p) - k * Math.max(0, v(p) - p.imp); };
+    const valor = p => netos(bruto)(p);
+    const valorAntes = p => netos(q => bruto(q) / (1 + cambioEur(q.s, st.per) / 100))(p);
     // ───────── Aportaciones y planes de inversión ─────────
     // Plan de inversión: { on, imp, cada, prox }. Aportaciones: [{ id, f, imp, px, n, tipo: 'plan' | 'una' }].
     // Vienen del servidor (servidor.posiciones y servidor.aportaciones), que las apunta al abrir la app, con apiPosicion y con apiAportacion.
@@ -935,10 +946,11 @@
       if (!ps.length && sin) return `<div class="tarj" style="padding:6px">${sin}</div>`;
       if (!ps.length) return `<div class="tarj vacio">Aún no hay posiciones. Añádelas con el <b>+</b>.</div>`;
       const val = ps.reduce((a, p) => a + valor(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0);
-      const antes = ps.reduce((a, p) => a + valor(p) / (1 + cambioEur(p.s, st.per) / 100), 0), dv = val - antes, g = val - inv;
+      const antes = ps.reduce((a, p) => a + valorAntes(p), 0), dv = val - antes, g = val - inv;
       const cts = Math.round(val * 100), ent = Math.floor(cts / 100), dec = cts % 100;
       return `<div class="hero" role="button" tabindex="0" data-act="cart" aria-expanded="${!!st.pleg.cart}"><div class="lbl">${servidor && servidor.nombre ? 'Cartera de ' + esc(servidor.nombre) : 'Tu cartera'}<button type="button" class="ayuda" data-ayuda="cartera" aria-label="Qué es">?</button></div>
         <div class="num">${nfE.format(ent)}<span class="dec">,${String(dec).padStart(2, '0')} €</span></div>
+        <button type="button" class="aport" data-act="aport" aria-expanded="${!!st.pleg.aport}">Aportación real<b>${nf.format(inv)} €</b>${ICO.chev}</button>
         <div class="chips"><span class="cmp">${PER[st.per].t}: <b>${dv >= 0 ? '+' : '−'}${eur(Math.abs(dv))}</b> (${pct(dv / antes * 100)})</span><span class="cmp">Desde que compraste: <b>${g >= 0 ? '+' : '−'}${eur(Math.abs(g))}</b> (${pct(g / inv * 100)})</span></div>${ICO.chev}</div>
         <div class="pleg-c"><div><div class="tarj">${ps.map(p => { const v = valor(p), gp = v - p.imp, c = cambioEur(p.s, st.per);
           return `<button type="button" class="pos-row" data-act="editar" data-de="${p.de}" data-s="${esc(p.s)}"><span class="nm"><span class="dot" style="background:var(--acento)"></span><span>${esc(p.n)}</span>${planChip(p)}</span><span class="v">${eur(v)}</span>
@@ -1054,7 +1066,7 @@
         ap = 'Cada índice va en su moneda. Si inviertes desde España en otro país, también te afecta lo que suba o baje su moneda frente al euro.';
       } else if (st.que === 'pos') {
         const ps = misPos(); if (!ps.length) return { f: ['Cuando apuntes posiciones, aquí te contaré cómo van.'], ap: 'Una posición es lo que tienes de una acción o un fondo: cuánto pusiste y a qué precio medio compraste.' };
-        const val = ps.reduce((a, p) => a + valor(p), 0), antes = ps.reduce((a, p) => a + valor(p) / (1 + cambioEur(p.s, st.per) / 100), 0), inv = ps.reduce((a, p) => a + p.imp, 0), dv = val - antes;
+        const val = ps.reduce((a, p) => a + valor(p), 0), antes = ps.reduce((a, p) => a + valorAntes(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0), dv = val - antes;
         f.push(`Tu cartera vale <b>${eur(val)}</b> y ${P.en} ${dv >= 0 ? 'gana' : 'pierde'} ${eur(Math.abs(dv))} (${pct(dv / antes * 100)}).`);
         const l = ps.map(p => ({ n: p.n, s: p.s, p: cambioEur(p.s, st.per) })).sort((a, c) => c.p - a.p);
         if (l.length > 1) f.push(`Lo que mejor va es ${esc(l[0].n)} (${pct(l[0].p)}); lo que peor, ${esc(l[l.length - 1].n)} (${pct(l[l.length - 1].p)}).`);
@@ -1104,7 +1116,7 @@
         const n = hs.filter(x => cambio(x.s, st.per) > 0).length;
         f.push(`${n === 0 ? 'Bajan todas sus grandes empresas' : n === hs.length ? 'Suben todas sus grandes empresas' : `Suben ${n} de sus ${hs.length} mayores empresas`}. La que mejor va es ${esc(hs[0].n)} (${pct(hs[0].p)}) y la que peor, ${esc(hs[hs.length - 1].n)} (${pct(hs[hs.length - 1].p)}).`);
       }
-      if (esPos) { const pp = it.pos, val = valor(pp); f.push(`Tienes ${nf.format(pp.imp / pp.pm)} participaciones a ${nf.format(pp.pm)} € de precio medio. Hoy valen ${eur(val)}: ${val >= pp.imp ? 'ganas' : 'pierdes'} ${eur(Math.abs(val - pp.imp))}.`); }
+      if (esPos) { const pp = it.pos, val = valor(pp); f.push(`Tienes ${nf.format(pp.imp / pp.pm)} participaciones a ${nf.format(pp.pm)} € de precio medio. Hoy valen ${eur(val)}, quitando ya los impuestos: ${val >= pp.imp ? 'ganas' : 'pierdes'} ${eur(Math.abs(val - pp.imp))}.`); }
       h += `<section class="sec">${cabecera('Análisis de ' + esc(it.n), 'analisis')}${analisisHTML({ f, ap: Qs()[k].e })}</section>`;
       // Lo que tiene dentro
       if (it.tipo === 'pais') h += `<section class="sec">${cabecera('Sus índices', null, P.t)}<div class="tarj">${lista(hs.map(x => ({ ...x, tipo: 'indice' })), null, 9)}</div></section>`;
@@ -1228,7 +1240,7 @@
         <p>La cola es el camino que ha hecho; dale a <b>▶</b> para verlo moverse. Con «Comparar con» todo se mide frente a un índice: a la derecha queda lo que lo hace mejor que él.</p><p>Toca un punto para ver qué es, su análisis y lo que tiene dentro.</p>`,
       lista: () => `<h4>Lo mejor y lo peor</h4><p>Lo que más ha subido y lo que más ha bajado de lo que estás viendo, en el periodo elegido. Si comparas con un índice, es la diferencia frente a él.</p><p>Toca una fila para verla en detalle.</p>`,
       analisis: () => `<h4>El análisis</h4><p>Lo escribe la app con reglas fijas a partir de los números, sin IA. Cuenta lo que ha pasado, no lo que va a pasar, y <b>no es un consejo</b> de compra o venta.</p><p>«Lo raro» compara el movimiento con lo que esa cosa se mueve normalmente: que los chips se muevan un 3 % es habitual; que lo haga Coca-Cola, no.</p>`,
-      cartera: () => `<h4>Tu cartera</h4><p>Lo que valen hoy tus posiciones en euros, lo que han ganado o perdido en el periodo y desde que compraste (con tu importe y tu precio medio).</p><p>Va en euros. Si una acción cotiza en dólares, su cambio en euros también recoge lo que se ha movido el dólar: si el dólar sube, lo que tienes en EE. UU. vale más.</p><p>Toca la tarjeta para ver tus posiciones y toca una para cambiarla o borrarla.</p>`,
+      cartera: () => `<h4>Tu cartera</h4><p>La cifra grande es el dinero que te quedaría hoy: lo que valen tus posiciones, quitando ya el 19 % de lo que has ganado, que se va en impuestos. Si no has ganado nada, no se quita nada.</p><p>«Aportación real» es el dinero que se ha puesto. Debajo tienes lo que has ganado o perdido en el periodo y desde que compraste.</p><p>Va en euros. Si una acción cotiza en dólares, su cambio en euros también recoge lo que se ha movido el dólar: si el dólar sube, lo que tienes en EE. UU. vale más.</p><p>Toca la tarjeta para ver tus posiciones y toca una para cambiarla o borrarla.</p>`,
       dividendos: () => `<h4>Ingresos por dividendos</h4><p>Algunas empresas reparten entre sus accionistas parte de lo que ganan: es el dividendo. Suele pagarse cada 3 meses, cada 6 o una vez al año.</p><p>La app mira en Yahoo Finance cuánto ha pagado cada acción en los últimos pagos y lo multiplica por las que tienes. Si la empresa aún no ha anunciado el siguiente, lo calcula con el ritmo de los anteriores. El día del cobro es <b>aproximado</b>: unos 16 días después del día ex en EE. UU. y unos 3 en Europa.</p><p>Los importes son aproximados y ya descuentan los impuestos que se suelen retener: en una empresa de EE. UU., un 15 % allí y un 19 % en España.</p><p>Los fondos y ETF de <b>acumulación</b> no reparten: el dividendo se queda dentro y hace subir su precio.</p>`,
       alt: () => `<h4>Alternativas parecidas</h4><p>Para cada posición, otras del mismo tipo: empresas del mismo negocio o fondos indexados parecidos. Así ves si otra lo está haciendo mejor. Todo en euros, para comparar lo mismo.</p><p>Es para comparar, <b>no es un consejo</b>: que algo haya subido más no quiere decir que vaya a seguir.</p>`,
       noticias: () => `<h4>Noticias de tus posiciones</h4><p>Titulares de Google Noticias, en español, sobre lo que tienes. Toca uno para leerlo en su web.</p>`,
@@ -1388,6 +1400,7 @@
       else if (a === 'todos') { st.todos = !st.todos; renderBajo(); }
       else if (a === 'editar') { const p = st.pos[b.dataset.de].find(x => x.s === b.dataset.s); hojaPosicion({ ...p, de: b.dataset.de }); }
       else if (a === 'cart') { st.pleg.cart = !st.pleg.cart; $('#bCartera').classList.toggle('on', st.pleg.cart); b.setAttribute('aria-expanded', st.pleg.cart); }
+      else if (a === 'aport') { st.pleg.aport = !st.pleg.aport; b.setAttribute('aria-expanded', st.pleg.aport); }
       else if (a === 'plegar') { const p = b.dataset.p; st.pleg[p] = !st.pleg[p]; b.closest('.pleg').classList.toggle('on', st.pleg[p]); b.setAttribute('aria-expanded', st.pleg[p]); if (p === 'duelo' && st.pleg[p]) requestAnimationFrame(dibujaDuelo); if (p === 'noti' && st.pleg[p]) cargaNoticias(); }
       else if (a === 'foco') {
         st.foco = st.foco === b.dataset.f ? null : b.dataset.f; st.sel = null; st.idx = null; st.zoom = 1; st.cen = null;
