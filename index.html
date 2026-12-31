@@ -616,6 +616,13 @@
     // Lo que valen tus posiciones: con el precio de Lang & Schwarz si el servidor lo da; si no, con el de Yahoo
     const precioPos = s => D.s[s].eur ? D.s[s].eur.px : precioEur(s);
     function cambioPos(s, per) { const e = D.s[s].eur, b = e && e.b[{ hoy: 0, sem: 1, mes: 2, ano: 3 }[per]]; return b ? (e.px / b - 1) * 100 : cambioEur(s, per); }
+    // Si la bolsa alemana ha abierto hoy: los precios de la cartera (o, sin ellos, los del DAX) son de hoy
+    function abreHoy() {
+      const eur = Object.values(D.s).filter(x => x.eur).map(x => x.eur.d), dax = D.s['^GDAXI'], hoy = isoD(new Date());
+      return eur.length ? eur.includes(hoy) : !!dax && isoD(new Date(dax.hoy.t[dax.hoy.t.length - 1] * 60000)) === hoy;
+    }
+    // Con la bolsa cerrada no hay nada ganado ni perdido «hoy»: la cartera enseña solo lo de desde la compra
+    const sinHoy = () => st.per === 'hoy' && !abreHoy();
     const pcIt = it => enEuros(it) ? cambioEur(it.s, st.per) : cambioRel(it.s, st.per, st.cmp);
     const nCorto = p => CORTO[p.s] || p.n;
     // Lo que algo se mueve en un periodo normal (media del último año), para decir si hoy es raro
@@ -949,15 +956,15 @@
       if (!ps.length && sin) return `<div class="tarj" style="padding:6px">${sin}</div>`;
       if (!ps.length) return `<div class="tarj vacio">Aún no hay posiciones. Añádelas con el <b>+</b>.</div>`;
       const val = ps.reduce((a, p) => a + valor(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0);
-      const antes = ps.reduce((a, p) => a + valorAntes(p), 0), dv = val - antes, g = val - inv;
+      const antes = ps.reduce((a, p) => a + valorAntes(p), 0), dv = val - antes, g = val - inv, cerrada = sinHoy();
       const cts = Math.round(val * 100), ent = Math.floor(cts / 100), dec = cts % 100;
       return `<div class="hero" role="button" tabindex="0" data-act="cart" aria-expanded="${!!st.pleg.cart}"><div class="lbl">${servidor && servidor.nombre ? 'Cartera de ' + esc(servidor.nombre) : 'Tu cartera'}<button type="button" class="ayuda" data-ayuda="cartera" aria-label="Qué es">?</button></div>
         <div class="num">${nfE.format(ent)}<span class="dec">,${String(dec).padStart(2, '0')} €</span></div>
         <button type="button" class="aport" data-act="aport" aria-expanded="${!!st.pleg.aport}">Aportación real<b>${nf.format(inv)} €</b>${ICO.chev}</button>
-        <div class="chips"><span class="cmp">${PER[st.per].t}: <b>${dv >= 0 ? '+' : '−'}${eur(Math.abs(dv))}</b> (${pct(dv / antes * 100)})</span><span class="cmp">Desde que compraste: <b>${g >= 0 ? '+' : '−'}${eur(Math.abs(g))}</b> (${pct(g / inv * 100)})</span></div>${ICO.chev}</div>
+        <div class="chips">${cerrada ? '' : `<span class="cmp">${PER[st.per].t}: <b>${dv >= 0 ? '+' : '−'}${eur(Math.abs(dv))}</b> (${pct(dv / antes * 100)})</span>`}<span class="cmp">Desde que compraste: <b>${g >= 0 ? '+' : '−'}${eur(Math.abs(g))}</b> (${pct(g / inv * 100)})</span></div>${ICO.chev}</div>
         <div class="pleg-c"><div><div class="tarj">${ps.map(p => { const v = valor(p), gp = v - p.imp, c = cambioPos(p.s, st.per);
           return `<button type="button" class="pos-row" data-act="editar" data-de="${p.de}" data-s="${esc(p.s)}"><span class="nm"><span class="dot" style="background:var(--acento)"></span><span>${esc(p.n)}</span>${planChip(p)}</span><span class="v">${eur(v)}</span>
-            ${p.imp > 0 ? `<span class="s1">${gp >= 0 ? 'Ganas' : 'Pierdes'} ${eur(Math.abs(gp))} (${pct(gp / p.imp * 100)})</span>` : `<span class="s1">Empieza el ${fechaIso(p.plan.prox)}</span>`}<span class="s2 ${cls(c)}">${pct(c)}</span></button>`; }).join('')}${sin}</div></div></div>`;
+            ${p.imp > 0 ? `<span class="s1">${gp >= 0 ? 'Ganas' : 'Pierdes'} ${eur(Math.abs(gp))} (${pct(gp / p.imp * 100)})</span>` : `<span class="s1">Empieza el ${fechaIso(p.plan.prox)}</span>`}${cerrada ? '' : `<span class="s2 ${cls(c)}">${pct(c)}</span>`}</button>`; }).join('')}${sin}</div></div></div>`;
     }
 
     // ───────── Ingresos por dividendos ─────────
@@ -1069,13 +1076,13 @@
         ap = 'Cada índice va en su moneda. Si inviertes desde España en otro país, también te afecta lo que suba o baje su moneda frente al euro.';
       } else if (st.que === 'pos') {
         const ps = misPos(); if (!ps.length) return { f: ['Cuando apuntes posiciones, aquí te contaré cómo van.'], ap: 'Una posición es lo que tienes de una acción o un fondo: cuánto pusiste y a qué precio medio compraste.' };
-        const val = ps.reduce((a, p) => a + valor(p), 0), antes = ps.reduce((a, p) => a + valorAntes(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0), dv = val - antes;
-        f.push(`Tu cartera vale <b>${eur(val)}</b> y ${P.en} ${dv >= 0 ? 'gana' : 'pierde'} ${eur(Math.abs(dv))} (${pct(dv / antes * 100)}).`);
+        const val = ps.reduce((a, p) => a + valor(p), 0), antes = ps.reduce((a, p) => a + valorAntes(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0), dv = val - antes, cerrada = sinHoy();
+        f.push(cerrada ? `Tu cartera vale <b>${eur(val)}</b>. Hoy la bolsa alemana no ha abierto.` : `Tu cartera vale <b>${eur(val)}</b> y ${P.en} ${dv >= 0 ? 'gana' : 'pierde'} ${eur(Math.abs(dv))} (${pct(dv / antes * 100)}).`);
         const l = ps.map(p => ({ n: p.n, s: p.s, p: cambioPos(p.s, st.per) })).sort((a, c) => c.p - a.p);
-        if (l.length > 1) f.push(`Lo que mejor va es ${esc(l[0].n)} (${pct(l[0].p)}); lo que peor, ${esc(l[l.length - 1].n)} (${pct(l[l.length - 1].p)}).`);
-        const tot = (val / antes - 1) * 100, spE = cambioEur('^GSPC', st.per); f.push(`Lo hace ${tot > spE ? 'mejor' : 'peor'} que el S&P 500 pasado a euros (${pct(spE)}).`);
+        if (l.length > 1 && !cerrada) f.push(`Lo que mejor va es ${esc(l[0].n)} (${pct(l[0].p)}); lo que peor, ${esc(l[l.length - 1].n)} (${pct(l[l.length - 1].p)}).`);
+        const tot = (val / antes - 1) * 100, spE = cambioEur('^GSPC', st.per); if (!cerrada) f.push(`Lo hace ${tot > spE ? 'mejor' : 'peor'} que el S&P 500 pasado a euros (${pct(spE)}).`);
         f.push(`Desde que compraste, ${val >= inv ? 'ganas' : 'pierdes'} ${eur(Math.abs(val - inv))} (${pct((val / inv - 1) * 100)}).`);
-        const r = raro(l.map(x => ({ n: x.n, s: x.s }))); if (r) f.push(r.replace('<b>Lo raro:</b>', '<b>Ojo:</b>'));
+        const r = !cerrada && raro(l.map(x => ({ n: x.n, s: x.s }))); if (r) f.push(r.replace('<b>Lo raro:</b>', '<b>Ojo:</b>'));
         const chips = ps.filter(p => K.temas[0][2].includes(p.s));
         ap = chips.length > 1 ? `${chips.map(p => esc(p.n)).join(' y ')} son empresas de chips: cuando ese sector se mueve, se mueven a la vez. Es parecido a tener dos veces lo mismo.` : 'Tener cosas de sectores y países distintos hace que un mal día de una pese menos en el total.';
       } else {
