@@ -613,6 +613,9 @@
     function cambioEur(s, per) { const p = cambio(s, per), f = fxDe(s); if (!f) return p; return ((1 + p / 100) * base(f, per) / D.s[f].px - 1) * 100; }
     // Tus posiciones y sus alternativas van en euros; lo demás, en su moneda
     const enEuros = it => (it.tipo === 'pos' || it.tipo === 'alt') && !st.cmp;
+    // Lo que valen tus posiciones: con el precio de Lang & Schwarz si el servidor lo da; si no, con el de Yahoo
+    const precioPos = s => D.s[s].eur ? D.s[s].eur.px : precioEur(s);
+    function cambioPos(s, per) { const e = D.s[s].eur, b = e && e.b[{ hoy: 0, sem: 1, mes: 2, ano: 3 }[per]]; return b ? (e.px / b - 1) * 100 : cambioEur(s, per); }
     const pcIt = it => enEuros(it) ? cambioEur(it.s, st.per) : cambioRel(it.s, st.per, st.cmp);
     const nCorto = p => CORTO[p.s] || p.n;
     // Lo que algo se mueve en un periodo normal (media del último año), para decir si hoy es raro
@@ -652,10 +655,10 @@
       return etf ? [etf, ...(sec ? sec[2] : []).filter(a => a !== p.s).slice(0, 4)] : [];
     }
     const IMPUESTO = .19;                  // el mismo que en apiWidget
-    const bruto = p => p.imp > 0 ? p.imp / p.pm * precioEur(p.s) : 0;
+    const bruto = p => p.imp > 0 ? p.imp / p.pm * precioPos(p.s) : 0;
     const netos = v => { const g = misPos().map(p => v(p) - p.imp), suben = g.reduce((a, x) => a + Math.max(0, x), 0), k = suben > 0 ? IMPUESTO * Math.max(0, g.reduce((a, x) => a + x, 0)) / suben : 0; return p => v(p) - k * Math.max(0, v(p) - p.imp); };
     const valor = p => netos(bruto)(p);
-    const valorAntes = p => netos(q => bruto(q) / (1 + cambioEur(q.s, st.per) / 100))(p);
+    const valorAntes = p => netos(q => bruto(q) / (1 + cambioPos(q.s, st.per) / 100))(p);
     // ───────── Aportaciones y planes de inversión ─────────
     // Plan de inversión: { on, imp, cada, prox }. Aportaciones: [{ id, f, imp, px, n, tipo: 'plan' | 'una' }].
     // Vienen del servidor (servidor.posiciones y servidor.aportaciones), que las apunta al abrir la app, con apiPosicion y con apiAportacion.
@@ -952,7 +955,7 @@
         <div class="num">${nfE.format(ent)}<span class="dec">,${String(dec).padStart(2, '0')} €</span></div>
         <button type="button" class="aport" data-act="aport" aria-expanded="${!!st.pleg.aport}">Aportación real<b>${nf.format(inv)} €</b>${ICO.chev}</button>
         <div class="chips"><span class="cmp">${PER[st.per].t}: <b>${dv >= 0 ? '+' : '−'}${eur(Math.abs(dv))}</b> (${pct(dv / antes * 100)})</span><span class="cmp">Desde que compraste: <b>${g >= 0 ? '+' : '−'}${eur(Math.abs(g))}</b> (${pct(g / inv * 100)})</span></div>${ICO.chev}</div>
-        <div class="pleg-c"><div><div class="tarj">${ps.map(p => { const v = valor(p), gp = v - p.imp, c = cambioEur(p.s, st.per);
+        <div class="pleg-c"><div><div class="tarj">${ps.map(p => { const v = valor(p), gp = v - p.imp, c = cambioPos(p.s, st.per);
           return `<button type="button" class="pos-row" data-act="editar" data-de="${p.de}" data-s="${esc(p.s)}"><span class="nm"><span class="dot" style="background:var(--acento)"></span><span>${esc(p.n)}</span>${planChip(p)}</span><span class="v">${eur(v)}</span>
             ${p.imp > 0 ? `<span class="s1">${gp >= 0 ? 'Ganas' : 'Pierdes'} ${eur(Math.abs(gp))} (${pct(gp / p.imp * 100)})</span>` : `<span class="s1">Empieza el ${fechaIso(p.plan.prox)}</span>`}<span class="s2 ${cls(c)}">${pct(c)}</span></button>`; }).join('')}${sin}</div></div></div>`;
     }
@@ -1068,7 +1071,7 @@
         const ps = misPos(); if (!ps.length) return { f: ['Cuando apuntes posiciones, aquí te contaré cómo van.'], ap: 'Una posición es lo que tienes de una acción o un fondo: cuánto pusiste y a qué precio medio compraste.' };
         const val = ps.reduce((a, p) => a + valor(p), 0), antes = ps.reduce((a, p) => a + valorAntes(p), 0), inv = ps.reduce((a, p) => a + p.imp, 0), dv = val - antes;
         f.push(`Tu cartera vale <b>${eur(val)}</b> y ${P.en} ${dv >= 0 ? 'gana' : 'pierde'} ${eur(Math.abs(dv))} (${pct(dv / antes * 100)}).`);
-        const l = ps.map(p => ({ n: p.n, s: p.s, p: cambioEur(p.s, st.per) })).sort((a, c) => c.p - a.p);
+        const l = ps.map(p => ({ n: p.n, s: p.s, p: cambioPos(p.s, st.per) })).sort((a, c) => c.p - a.p);
         if (l.length > 1) f.push(`Lo que mejor va es ${esc(l[0].n)} (${pct(l[0].p)}); lo que peor, ${esc(l[l.length - 1].n)} (${pct(l[l.length - 1].p)}).`);
         const tot = (val / antes - 1) * 100, spE = cambioEur('^GSPC', st.per); f.push(`Lo hace ${tot > spE ? 'mejor' : 'peor'} que el S&P 500 pasado a euros (${pct(spE)}).`);
         f.push(`Desde que compraste, ${val >= inv ? 'ganas' : 'pierdes'} ${eur(Math.abs(val - inv))} (${pct((val / inv - 1) * 100)}).`);
